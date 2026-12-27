@@ -340,7 +340,7 @@ async function boot(){let copy,f;try{copy=await idb('readonly',s=>s.get('db'));f
  init(copy);const fs=!!window.showSaveFilePicker;
  if(f&&fs){fh=f;ov('Reconnectez votre base pour continuer.',`<button class="p" onclick="reopen()">Ouvrir ${h(f.name)}</button><button onclick="link()">Autre fichier</button><button onclick="fh=null;start()">Copie de secours</button>`)}
  else if(fs)ov('Choisissez où enregistrer vos données sur le disque.',`<button class="p" onclick="link(1)">Créer boutique.db</button><button onclick="link()">Ouvrir un fichier existant</button><button onclick="start()">Sans fichier</button>`);
- else{start();toast('Ce navigateur n’écrit pas sur le disque : exportez le .db après vos ventes')}}
+ else start()}
 function restore(el){el.files[0].arrayBuffer().then(async b=>{if(!await ask('Remplacer toutes les données actuelles ?'))return;const old=db;try{init(new Uint8Array(b));old.close();start();toast('Base restaurée')}catch{db=old;toast('Fichier invalide')}})}
 /* métier */
 const price=(p,d)=>d?Math.round(p.prix_detail*(1-(p.promo_pct||0)/100)):p.promo_pct?p.prix_promo:p.prix_vente;
@@ -651,6 +651,53 @@ views['Fournisseurs']=()=>{const L=q('select * from fournisseurs order by nom').
 function editSup(id){const x=id?q('select * from fournisseurs where id=?',[id])[0]:{};formBox(id?'Modifier le fournisseur':'Ajouter un fournisseur',[['nom','Nom *',x.nom,'text','required placeholder="Saisissez le nom du fournisseur"'],['telephone','Téléphone',x.telephone,'tel'],['email','Email',x.email,'email'],['adresse','Adresse',x.adresse],['notes','Notes',x.notes,'area']],v=>{
  const a=[v.nom,v.telephone,v.email,v.adresse,v.notes];tx(()=>id?run('update fournisseurs set nom=?,telephone=?,email=?,adresse=?,notes=? where id=?',[...a,id]):run('insert into fournisseurs(nom,telephone,email,adresse,notes) values(?,?,?,?,?)',a))})}
 NIC['Catégories']='tag';NIC['Fournisseurs']='box';
+/* chiffre d'affaires et achats jour par jour */
+function monthDays(){const m=F.mois||iso().slice(0,7),[y,mo]=m.split('-').map(Number),R=Object.fromEntries(q('select substr(date_heure,1,10) d,count(*) c,sum(total) v from ventes where date_heure like ? group by d',[m+'%']).map(x=>[x.d,x]));
+ let tc=0,tv=0;const rows=Array.from({length:new Date(y,mo,0).getDate()},(_,i)=>{const d=m+'-'+String(i+1).padStart(2,'0'),x=R[d]||{c:0,v:0};tc+=x.c;tv+=x.v;return[new Date(y,mo-1,i+1).toLocaleDateString('fr-FR',{day:'numeric',month:'long'}),x.c,money(x.v)]});
+ rows.push(['<b>Total du mois</b>',`<b>${tc}</b>`,`<b>${money(tv)}</b>`]);
+ return `<div class="card" style="margin-top:16px"><h2>Ventes jour par jour</h2><label>Mois <input type="month" value="${m}" onchange="if(this.value){F.mois=this.value;render()}"></label>${table(['Date','Achats','Chiffre d’affaires'],rows)}</div>`}
+const _statsJ=views['Statistiques'];views['Statistiques']=()=>_statsJ()+monthDays();
+/* pièces qui tombent sur une table et s'empilent */
+(()=>{const cv=document.createElement('canvas'),g=cv.getContext&&cv.getContext('2d');if(!g)return;cv.id='pieces';cv.setAttribute('aria-hidden','true');
+ cv.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;border:0;padding:0;margin:0;z-index:99998;background:#14100d;transition:opacity .6s;cursor:pointer';
+ const go_=()=>{document.body.append(cv);if(cv.showPopover){cv.popover='manual';cv.showPopover()}
+  const W=innerWidth,H=innerHeight,k=Math.min(devicePixelRatio||1,2);cv.width=W*k;cv.height=H*k;g.scale(k,k);
+  const r=Math.max(15,Math.min(W/17,27)),th=r*.24,flat=.34,top=H*.62,base=H*.76,R=Math.random;
+  /* piles : plus hautes au centre ; celles du fond d'abord */
+  const spots=[[-4.3,-.5,3],[-2.2,-.8,7],[0,-.9,11],[2.2,-.7,8],[4.3,-.4,4],[-5.4,.6,1],[-3.2,.3,4],[-1.1,0,8],[1.1,.1,6],[3.2,.4,5],[5.4,.7,1],[-2,1.3,2],[.3,1.4,3],[2.4,1.5,1]];
+  const all=[];for(const[dx,dy,n]of spots){const x=W/2+dx*r*1.22,y=base+dy*r*1.5;for(let i=0;i<n;i++)all.push({x:x+(R()-.5)*r*.22,y:y-i*th,floor:y,i,w:R()})}
+  all.sort((a,b)=>(a.i+a.w*3)-(b.i+b.w*3));
+  all.forEach((c,j)=>Object.assign(c,{t:j*.038,cx:c.x+(R()-.5)*r*5,cy:-r*3,vy:80+R()*200,a:R()*6.3,va:(R()<.5?-1:1)*(7+R()*8),tilt:(R()-.5)*1.2,done:false,hit:0}));
+  const table=()=>{const L=W*.02,Rr=W*.98,b=Math.min(H*.9,base+r*4.5);let G=g.createRadialGradient(W/2,H*.4,10,W/2,H*.4,Math.max(W,H)*.8);G.addColorStop(0,'#4a3b30');G.addColorStop(1,'#120e0b');g.fillStyle=G;g.fillRect(0,0,W,H);
+   g.fillStyle='#3b2112';for(const x of[W*.09,W*.86])g.fillRect(x,b,W*.05,H-b);
+   G=g.createLinearGradient(0,top,0,b);G.addColorStop(0,'#6b3d1f');G.addColorStop(1,'#a4673a');g.fillStyle=G;g.beginPath();g.moveTo(W*.1,top);g.lineTo(W*.9,top);g.lineTo(Rr,b);g.lineTo(L,b);g.fill();
+   g.strokeStyle='rgba(60,30,10,.35)';g.lineWidth=1;for(let i=1;i<9;i++){const y=top+(b-top)*i/9;g.beginPath();g.moveTo(W*.06,y);g.bezierCurveTo(W*.35,y+5,W*.65,y-5,W*.94,y+2);g.stroke()}
+   g.fillStyle='#5a3018';g.fillRect(L,b,Rr-L,r*.9);g.fillStyle='rgba(255,220,170,.25)';g.fillRect(L,b,Rr-L,2)};
+  const oval=(x,y,rx,ry,rot,f)=>{g.beginPath();g.ellipse(x,y,rx,ry,rot,0,7);g.fillStyle=f;g.fill()};
+  const coin=c=>{const face=c.done?flat:Math.max(.06,Math.abs(Math.cos(c.a))),ry=r*face,t=c.done?0:c.tilt;
+   oval(c.cx,c.cy+th,r,ry,t,'#7a5200');oval(c.cx,c.cy+th*.5,r,ry,t,'#b47d0c');
+   const G=g.createLinearGradient(c.cx-r,c.cy-ry,c.cx+r,c.cy+ry);G.addColorStop(0,'#fff6b8');G.addColorStop(.45,'#f3c623');G.addColorStop(.7,'#c98f0a');G.addColorStop(1,'#ffe36e');oval(c.cx,c.cy,r,ry,t,G);
+   g.strokeStyle='rgba(120,80,0,.65)';g.lineWidth=1.3;g.beginPath();g.ellipse(c.cx,c.cy,r*.74,ry*.74,t,0,7);g.stroke();
+   if(face>.2){g.save();g.translate(c.cx,c.cy);g.rotate(t);g.scale(1,face);g.fillStyle='#8a5d00';g.font=`bold ${r*.85}px serif`;g.textAlign='center';g.textBaseline='middle';g.fillText('F',0,1);g.restore()}};
+  let start,last,closed=false;const close=()=>{if(closed)return;closed=true;cv.style.opacity=0;cv.style.pointerEvents='none';setTimeout(()=>cv.remove(),650)};cv.onclick=close;
+  const frame=now=>{if(!cv.isConnected)return;start??=now;const T=(now-start)/1000,dt=Math.min(.033,(now-(last??now))/1000);last=now;table();
+   for(const c of all){if(T<c.t)continue;if(!c.done){c.vy+=H*3.2*dt;c.cy+=c.vy*dt;c.a+=c.va*dt;c.cx+=(c.x-c.cx)*Math.min(1,dt*5);
+      if(c.cy>=c.y){c.cy=c.y;if(c.hit<2&&c.vy>H*.25){c.vy*=-.24/(c.hit+1);c.va*=.45;c.tilt*=.4;c.hit++}else{c.done=true;c.cx=c.x}}}}
+   for(const c of all)if(c.done&&c.i===0)oval(c.x+4,c.floor+th+3,r*1.12,r*flat*1.15,0,'rgba(0,0,0,.35)');
+   /* du fond vers l'avant, de bas en haut */
+   all.filter(c=>c.done).sort((a,b)=>a.floor-b.floor||a.i-b.i).forEach(coin);all.filter(c=>!c.done&&T>=c.t).forEach(coin);
+   if(T<all.length*.038+2.6&&!closed)requestAnimationFrame(frame);else close()};
+  requestAnimationFrame(frame)};
+ setTimeout(go_,150)})();
+/* forfait : la date se règle dans licence.json */
+async function forfait(){let l;try{const r=await fetch('licence.json?t='+Date.now(),{cache:'no-store'});if(r.ok){l=await r.json();localStorage.setItem('boutique-licence',JSON.stringify(l))}}catch{}
+ try{l=l||JSON.parse(localStorage.getItem('boutique-licence'))}catch{}
+ const fini=!!l?.expiration&&today()>l.expiration;let el=document.getElementById('lock');
+ if(!el){el=document.createElement('div');el.id='lock';el.style.cssText='position:fixed;inset:0;z-index:99997;background:var(--card);color:var(--fg);align-items:center;justify-content:center;padding:20px;text-align:center';document.body.append(el)}
+ el.style.display=fini?'flex':'none';document.body.style.overflow=fini?'hidden':'';
+ [...document.body.children].forEach(x=>{if(x!==el&&x.id!=='pieces')x.inert=fini});
+ if(fini){document.querySelectorAll('dialog[open]').forEach(d=>d.close());el.innerHTML=`<div class="card" style="max-width:420px"><h1>🔒 Forfait écoulé</h1><p>${h(l.message||'')}</p><p class="mut">Expiré depuis le ${new Date(l.expiration+'T12:00').toLocaleDateString('fr-FR')}</p><button class="p" onclick="forfait()">Vérifier à nouveau</button></div>`}}
+setTimeout(forfait,0);setInterval(forfait,15000);addEventListener('online',forfait);document.addEventListener('visibilitychange',()=>document.hidden||forfait());
 /* produits au détail = produits à part entière (lot = éléments par paquet, stock compté en éléments) */
 const _init3=init;init=function(d){_init3(d);try{db.run('alter table produits add column lot int default 0')}catch{}
  db.run('update produits set lot=par_paquet,quantite=quantite*par_paquet+ouvert,seuil_alerte=seuil_alerte*par_paquet,prix_vente=prix_detail,prix_achat_unit=prix_achat_unit*1.0/par_paquet,promo_pct=0,prix_promo=null,par_paquet=0,prix_detail=0,ouvert=0 where par_paquet>1 and prix_detail>0')};
