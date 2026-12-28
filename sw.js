@@ -1,10 +1,9 @@
-// Garde l'application sur l'appareil : réseau d'abord (mises à jour), copie locale sans internet
-const C='boutique-v3';
-self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.add('./')).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim())});
+// La copie sur l'appareil s'ouvre tout de suite ; la mise à jour se fait en arrière-plan
+const C='boutique-v4',PLUS=['manifest.json','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable.png'];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(async c=>{await c.add(new Request('./',{cache:'reload'}));await Promise.allSettled(PLUS.map(u=>c.add(u)))}).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('boutique-')&&n!==C).map(n=>caches.delete(n)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||!r.url.startsWith(self.location.origin)||r.url.includes('licence.json'))return;
   const key=r.mode==='navigate'?'./':r;
-  const net=fetch(r).then(async x=>{if(x.ok)await(await caches.open(C)).put(key,x.clone());return x});
-  const slow=new Promise((_,ko)=>setTimeout(ko,4000));
-  e.respondWith(Promise.race([net,slow]).catch(async()=>(await caches.match(key))||net));
-  e.waitUntil(net.catch(()=>{}))});
+  const maj=fetch(r.url,{cache:'no-cache'}).then(async x=>{if(x.ok&&!x.redirected)await(await caches.open(C)).put(key,x.clone());return x});
+  e.respondWith(caches.match(key,{cacheName:C}).then(x=>x||maj));
+  e.waitUntil(maj.catch(()=>{}))});
