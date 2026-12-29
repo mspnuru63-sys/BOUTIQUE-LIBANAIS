@@ -687,4 +687,42 @@ const fab=document.createElement('button');fab.id='fab';fab.onclick=()=>document
 function fabUpdate(){const n=Object.values(cart).reduce((a,b)=>a+b,0);fab.hidden=tab!='Vente'||!db;if(fab.hidden)document.body.classList.remove('cartopen');else fab.innerHTML=`${svg('cart').replace('<svg','<svg class="i"')}<b>${n}</b><span>${money(total())}</span>`}
 const _cart3=cartHtml;cartHtml=()=>{setTimeout(fabUpdate);return `<button class="closecart" onclick="document.body.classList.remove('cartopen')">${ic('left')} Retour aux produits</button>`+_cart3()};
 const _render3=render;render=function(){_render3();detForm();fabUpdate();if(!lines().length)document.body.classList.remove('cartopen')};
-</script></body></html>
+</script><script>
+/* reconnaissance vocale : la voix ajoute au panier comme le scan */
+IC.mic='<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4M8 22h8"/>';
+const VNUM={un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12,treize:13,quatorze:14,quinze:15,seize:16,vingt:20};
+const vnorm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/(\d)[.,](\d)/g,'$1v$2').replace(/(\d)([a-uw-z])/g,'$1 $2').replace(/([a-uw-z])(\d)/g,'$1 $2').replace(/[^a-z0-9]+/g,' ').replace(/\b(litres?)\b/g,'l').replace(/\bgrammes?\b/g,'g').replace(/\bkilos?\b/g,'kg').replace(/\bcentilitres?\b/g,'cl').replace(/\bmillilitres?\b/g,'ml').trim();
+const vson=w=>{if(/\d/.test(w))return w;let s=w.replace(/ph/g,'f').replace(/qu/g,'k').replace(/c(?=[eiy])/g,'s').replace(/c/g,'k').replace(/h/g,'').replace(/y/g,'i').replace(/eau|au/g,'o').replace(/ai|ei/g,'e').replace(/(.)\1+/g,'$1');if(s.length>3)s=s.replace(/[stxde]+$/,'');return s};
+function vlev(a,b){let p=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=c}return p[b.length]}
+function vsim(a,b){if(a===b)return 1;if(/\d/.test(a+b))return 0;const x=vson(a),y=vson(b);if(x===y)return .93;const s=1-vlev(x,y)/Math.max(x.length,y.length,1);return s<.55?0:s}
+function vscore(said,name){const q=said.split(' '),n=name.split(' ');const cov=(a,b)=>{let t=0,w=0;for(const x of a){const k=Math.min(x.length,6)+1;t+=k*Math.max(...b.map(y=>vsim(x,y)));w+=k}return t/w};
+const a=said.replace(/ /g,''),b=name.replace(/ /g,''),join=/\d/.test(a+b)?(a===b?1:0):1-vlev(a,b)/Math.max(a.length,b.length);return Math.max(.7*cov(q,n)+.3*cov(n,q),join)}
+/* meilleurs produits pour une liste de transcriptions possibles */
+function vmatch(alts,P){const best=new Map();for(const alt of alts){let t=vnorm(alt).replace(/^(ajoute[rz]?|mets?|je (veux|prends)|donne(z)? moi)\b/,'').trim();const detail=/\b(unites?|detail|pieces?)\b/.test(t);t=t.replace(/\b(a l )?(unites?|detail|pieces?)\b/g,'').trim();
+const w=t.split(' '),v=[[1,w]],n=/^\d+$/.test(w[0])?+w[0]:VNUM[w[0]];if(n&&n<100&&w.length>1)v.push([n,w.slice(1)]);const m=t.match(/^(.+?) (?:fois|x) (\w+)$/);if(m){const k=+m[2]||VNUM[m[2]];if(k)v.push([k,m[1].split(' ')])}
+for(const[qte,words]of v){const s=words.filter(x=>!/^(de|du|des|le|la|les|l|d|paquets?)$/.test(x)||words.length===1).join(' ');if(!s)continue;for(const p of P){const score=Math.max(vscore(s,vnorm(p.nom)),p.marque?vscore(s,vnorm(p.nom+' '+p.marque))*.98:0),o=best.get(p.id);if(!o||score>o.score+.001||(qte>1&&score>=o.score-.001))best.set(p.id,{p,qte,score,detail})}}}
+return [...best.values()].sort((a,b)=>b.score-a.score)}
+const vsure=r=>r[0]&&r[0].score>=.74&&(!r[1]||r[0].score-r[1].score>=.07);
+function voix(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return toast('La reconnaissance vocale n’est pas disponible sur ce navigateur. Utilisez Chrome (Android, ordinateur) ou Safari (iPhone).');
+audio();const d=document.createElement('dialog');d.className='scan';d.innerHTML=`<h2>${ic('mic')} Vente à la voix</h2><p id="vst" class="mut">Démarrage…</p><p id="vheard" class="big"></p><div id="vres"></div><p class="mut">Dites par exemple « deux » puis le nom du produit. Ajoutez « à l’unité » pour le détail. Dites « annuler » pour retirer le dernier ajout, « terminé » pour fermer.</p><div class="row">${btn('Fermer',"this.closest('dialog').close()")}</div>`;document.body.append(d);d.showModal();
+const $d=s=>d.querySelector(s),say=t=>$d('#vres').insertAdjacentHTML('afterbegin',`<p>${h(t)}</p>`),done=[];let on=true,local=false,r;
+const add=(x,qte=x.qte)=>{const k=String(x.p.id)+(x.detail&&isDet(x.p)?'d':''),before=cart[k]||0;put(k,qte);if((cart[k]||0)>before){done.push([k,qte]);beep();say('✓ '+qte+' × '+x.p.nom+' ajouté au panier')}else say('✗ '+x.p.nom+' : ajout impossible (stock ou péremption)')};
+const ask3=(said,list)=>{const box=document.createElement('div');box.innerHTML=`<p>« ${h(said)} » : lequel ?</p>`;list.forEach(x=>{const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;margin-bottom:6px';b.textContent=x.qte+' × '+x.p.nom;b.onclick=()=>{box.remove();add(x)};box.append(b)});$d('#vres').prepend(box)};
+function handle(alts){const said=alts[0],t=vnorm(said);$d('#vheard').textContent=said;
+if(/^(termine|terminer|stop|fermer|ferme)$/.test(t))return d.close();
+if(/^(annule|annuler|retire|retirer|enleve|enlever)$/.test(t)){const l=done.pop();if(!l)return say('Rien à annuler');put(l[0],-l[1]);return say('Dernier ajout retiré')}
+const P=prods(),res=vmatch(alts,P);if(vsure(res))return add(res[0]);
+const parts=said.split(/\s*(?:,|\bet\b|\bpuis\b|\bensuite\b)\s*/i).filter(Boolean);if(parts.length>1&&parts.every(x=>vsure(vmatch([x],P))))return parts.forEach(x=>add(vmatch([x],P)[0]));
+const near=res.filter(x=>x.score>=.45).slice(0,3);near.length?ask3(said,near):say('Produit introuvable : '+said)}
+function listen(){if(!on)return;r=new R;r.lang='fr-FR';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;if(local)r.processLocally=true;
+try{const G=window.SpeechRecognitionPhrase;if(G&&local&&'phrases'in r)r.phrases=prods().slice(0,200).map(p=>new G(p.nom,5))}catch{}
+r.onstart=()=>$d('#vst').textContent='🎙 Je vous écoute'+(local?' (sur l’appareil)':'')+'…';
+r.onresult=e=>{const x=e.results[e.resultIndex];if(!x.isFinal)return void($d('#vheard').textContent=x[0].transcript);handle(Array.from(x,a=>a.transcript.trim()))};
+r.onerror=e=>{const m={'not-allowed':'Autorisez le micro pour ce site.','service-not-allowed':'La dictée est désactivée sur cet appareil.','network':'Pas de connexion : la reconnaissance vocale de ce téléphone a besoin d’internet.','audio-capture':'Aucun micro détecté.','language-not-supported':'Le français n’est pas disponible.'}[e.error];if(e.error==='phrases-not-supported'){local=false;return}if(m){on=false;$d('#vst').textContent=m}};
+r.onend=()=>setTimeout(listen,250);
+try{r.start()}catch{setTimeout(listen,600)}}
+d.onclose=()=>{on=false;try{r?.abort()}catch{}d.remove()};
+(async()=>{try{if(R.available){const o={langs:['fr-FR'],processLocally:true},s=await R.available(o);if(s==='available')local=true;else if(s!=='unavailable'){$d('#vst').textContent='Installation de la voix hors ligne…';local=await R.install(o)}}}catch{}listen()})()}
+{const v=views['Vente'];views['Vente']=()=>v().replace('<div class="row">','<div class="row voixrow">').replace('</div>',`<button class="p" style="margin-left:auto" aria-label="Vente à la voix" title="Vente à la voix" onclick="voix()">${ic('mic')} Voix</button></div>`)}
+</script>
+</body></html>
