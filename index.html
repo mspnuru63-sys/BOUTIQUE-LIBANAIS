@@ -784,32 +784,18 @@ function camOff(){stream?.getTracks().forEach(t=>t.stop());stream=null;vid.srcOb
 function segment(words,P){const n=words.length,best=Array(n+1).fill(null);best[n]={v:0,list:[]};
  for(let i=n-1;i>=0;i--){best[i]=best[i+1];for(let j=i+1;j<=Math.min(n,i+7);j++){const r=vmatch([words.slice(i,j).join(' ')],P);if(!vsure(r))continue;const v=(r[0].score-.6)*(j-i)+best[j].v;if(v>best[i].v)best[i]={v,list:[{...r[0],end:j},...best[j].list]}}}
  return best[0].list}
-let rec=null,micWanted=false,local=false,micBlocked=false,used={},timers={},dernier={},liste='';
+let rec=null,micWanted=false,local=false,micBlocked=false,used={},timers={};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-function ask3(said,list,pris){const box=L$('.pick');box.innerHTML='';list.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.qte+' × '+x.p.nom+(x.unite?' (à l’unité)':'')+' ?';b.onclick=()=>{vider();pris?.();addItem(x.p,x.qte,x.detail)};box.append(b)});box.scrollIntoView({block:'nearest'})}
-function vider(){liste='';L$('.pick').innerHTML=''}
-/* un nom plus long contient-il celui-ci ? « coca » peut devenir « coca zéro » */
-const plusLongs=(p,P)=>{const n=vnorm(p.nom).split(' ');return P.filter(q=>{const m=vnorm(q.nom).split(' ');return q.id!=p.id&&m.length>n.length&&n.every(w=>m.includes(w))})};
-/* appelée dès les premiers mots (fin=false), après une courte pause (fin='pause'), puis à la fin de la phrase (fin=true) */
-function hear(i,alts,fin){clearTimeout(timers[i]);const raw=alts[0],words=vnorm(raw).split(' ').filter(Boolean);let from=used[i]||0;L$('.heard').textContent=raw;
- /* la suite du nom d'un produit déjà ajouté n'est pas un nouvel article */
- const nom=dernier[i];if(nom)while(from<words.length&&nom.includes(words[from]))from++;
- const rest=words.slice(from);if(!rest.length)return;
- const plusTard=()=>{if(!fin)timers[i]=setTimeout(()=>hear(i,alts,'pause'),700)};
- if(/^(annule|annuler|retire|retirer|enleve|enlever)$/.test(rest.join(' '))){if(!fin)return plusTard();used[i]=words.length;delete dernier[i];vider();const l=done.pop();if(l){put(l[0],-l[1]);note('Dernier ajout retiré')}return}
- const P=prods(),segs=segment(rest,P);let upto=0,attend=null;
- for(const x of segs){if(!fin&&x.end==rest.length){const autres=plusLongs(x.p,P);if(autres.length||(isDet(x.p)&&!x.detail)){attend={x,autres};break}}
-  vider();addItem(x.p,x.qte,x.detail);upto=x.end;dernier[i]=vnorm(x.p.nom).split(' ')}
+function ask3(said,list){const box=L$('.pick');box.innerHTML='';list.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.qte+' × '+x.p.nom+' ?';b.onclick=()=>{box.innerHTML='';addItem(x.p,x.qte,x.detail)};box.append(b)})}
+function hear(i,alts,final){clearTimeout(timers[i]);const raw=alts[0],words=vnorm(raw).split(' ').filter(Boolean),from=used[i]||0,rest=words.slice(from);L$('.heard').textContent=raw;if(!rest.length)return;
+ if(final&&/^(annule|annuler|retire|retirer|enleve|enlever)$/.test(rest.join(' '))){const l=done.pop();if(l){put(l[0],-l[1]);note('Dernier ajout retiré')}return}
+ const P=prods(),segs=segment(rest,P);let upto=0;
+ for(const x of segs){if(!final&&x.end>rest.length-2)break;addItem(x.p,x.qte,x.detail);upto=x.end}
  used[i]=from+upto;
- const prendre=()=>{used[i]=words.length};
- /* liste affichée tout de suite, sans attendre la fin de la phrase */
- const montrer=list=>{const cle=i+':'+list.map(x=>x.p.id+'x'+x.qte+x.detail).join();if(cle!==liste){ask3(raw,list,prendre);liste=cle}};
- if(attend){const{x,autres}=attend;montrer([x,...autres.slice(0,3).map(p=>({p,qte:x.qte,detail:x.detail})),...(isDet(x.p)&&!x.detail?[{p:x.p,qte:x.qte,detail:true,unite:true}]:[])]);return plusTard()}
- const reste=rest.slice(upto);if(fin===true)used[i]=words.length;if(!reste.length)return;
- if(fin===true){if(segs.length)return;const r=vmatch(from?[reste.join(' ')]:alts,P);if(vsure(r))return addItem(r[0].p,r[0].qte,r[0].detail);const near=r.filter(x=>x.score>=.45).slice(0,3);near.length?montrer(near):note('Produit introuvable : '+raw);return}
- const near=reste.join('').length>2?vmatch([reste.join(' ')],P).filter(x=>x.score>=.6).slice(0,3):[];if(near.length)montrer(near);plusTard()}
-
-function listen(){if(!SR||rec||!micWanted||micBlocked)return;const r=rec=new SR;r.lang='fr-FR';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;if(local)r.processLocally=true;used={};dernier={};
+ if(!final){timers[i]=setTimeout(()=>hear(i,alts,true),700);return}
+ used[i]=words.length;
+ if(!segs.length){const r=vmatch(from?[rest.join(' ')]:alts,P);if(vsure(r))addItem(r[0].p,r[0].qte,r[0].detail);else{const near=r.filter(x=>x.score>=.45).slice(0,3);near.length?ask3(raw,near):note('Produit introuvable : '+raw)}}}
+function listen(){if(!SR||rec||!micWanted||micBlocked)return;const r=rec=new SR;r.lang='fr-FR';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;if(local)r.processLocally=true;used={};
  try{const G=window.SpeechRecognitionPhrase;if(G&&local&&'phrases'in r)r.phrases=prods().slice(0,200).map(p=>new G(p.nom,5))}catch{}
  r.onresult=e=>{if(rec!==r||!active())return;for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];hear(i,Array.from(x,a=>a.transcript.trim()),x.isFinal)}};
  r.onerror=e=>{if(e.error=='phrases-not-supported')local=false;else if(['not-allowed','service-not-allowed','audio-capture','language-not-supported','network'].includes(e.error)){micBlocked=true;note(e.error=='network'?'Voix indisponible sans internet. Touchez l’écran pour réessayer.':'Micro indisponible : autorisez-le, puis touchez l’écran.')}};
