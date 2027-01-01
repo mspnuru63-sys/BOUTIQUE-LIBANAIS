@@ -826,4 +826,21 @@ addEventListener('keydown',e=>{if(!active()||e.ctrlKey||e.metaKey||e.altKey)retu
  if(e.key=='Enter'){const p=buf.length>=4,c=buf;buf='';if(p){e.preventDefault();e.stopImmediatePropagation();if(field){field.value=old;field.dispatchEvent(new Event('input'))}addScanned(c)}else if(e.target.id=='cash'){e.preventDefault();pay()}return}
  if(e.key.length==1){if(!buf){field=e.target.tagName=='INPUT'?e.target:null;old=field?.value}buf+=e.key}},true);
 </script>
+<script>
+/* Mots mal écrits par la dictée : l'application retient le vrai mot (ex. « before » = « byphasse ») */
+const motsCorriges=()=>{run('create table if not exists voix_mots(entendu text primary key,dit text)');return q('select entendu,dit from voix_mots order by length(entendu) desc')};
+function corriger(t){for(const m of motsCorriges())t=t.replace(new RegExp('(^|[^\\p{L}\\p{N}])'+m.entendu.split(' ').join('[^\\p{L}\\p{N}]+')+'(?![\\p{L}\\p{N}])','giu'),(_,a)=>a+m.dit);return t}
+let dernierTexte='';
+const _hear=hear;hear=(i,alts,fin)=>{dernierTexte=alts[0];_hear(i,alts.map(corriger),fin)};
+const btnCorr=document.createElement('button');btnCorr.type='button';btnCorr.textContent='✎ Mot mal écrit ?';btnCorr.style.cssText='margin-bottom:6px';L$('.heard').after(btnCorr);
+btnCorr.onclick=()=>{const d=document.createElement('dialog');d.className='scan';
+ const liste=()=>motsCorriges().map(m=>`<div class="row" style="justify-content:space-between"><span>« ${h(m.entendu)} » s’écrit <b>${h(m.dit)}</b></span><button type="button" data-x="${h(m.entendu)}">Supprimer</button></div>`).join('');
+ d.innerHTML=`<h2>Corriger un mot</h2><label>L’application a écrit<input id="ce" autocapitalize="none" value="${h(vnorm(dernierTexte))}"></label><label>J’ai dit<input id="cd" list="cl" autocomplete="off" placeholder="Ex. Byphasse"></label><datalist id="cl">${prods().map(p=>`<option value="${h(p.nom)}">`).join('')}</datalist><p class="mut">Gardez seulement le mot mal écrit dans la première case.</p><p id="cm"></p><div id="cv">${liste()}</div><div class="row"><button type="button" class="g" id="cs">Enregistrer</button><button type="button" id="cf">Fermer</button></div>`;
+ document.body.append(d);d.showModal();d.onclose=()=>d.remove();const $d=s=>d.querySelector(s);
+ $d('#cf').onclick=()=>d.close();
+ $d('#cs').onclick=()=>{const a=vnorm($d('#ce').value),b=$d('#cd').value.trim();if(!a||!vnorm(b))return $d('#cm').textContent='Remplissez les deux cases.';
+  if(prods().some(p=>vnorm(p.nom)===a))return $d('#cm').textContent='« '+a+' » est déjà le nom d’un produit.';
+  motsCorriges();run('insert or replace into voix_mots values(?,?)',[a,b]);save();$d('#cm').textContent='Enregistré : « '+a+' » s’écrira « '+b+' ».';$d('#cv').innerHTML=liste();$d('#ce').value=$d('#cd').value=''};
+ $d('#cv').onclick=e=>{const k=e.target.dataset.x;if(k==null)return;run('delete from voix_mots where entendu=?',[k]);save();$d('#cv').innerHTML=liste()}};
+</script>
 </body></html>
