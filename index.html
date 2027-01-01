@@ -311,7 +311,7 @@ let queue=Promise.resolve();
 function ask(msg,o={}){const r=queue.then(()=>new Promise(ok=>{const d=document.createElement('dialog');d.innerHTML='<form method="dialog"><h2></h2>'+(o.input?'<input style="width:100%;margin-bottom:12px">':'')+'<div class="row" style="flex-direction:row-reverse;margin:0"><button class="p" value="ok">OK</button>'+(o.info?'':'<button value="no">Annuler</button>')+'</div></form>';
 d.querySelector('h2').textContent=msg;if(o.check){d.firstChild.insertAdjacentHTML('afterbegin','<svg class="ck" viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" pathLength="1"/><path d="M15 27l8 8 15-17" pathLength="1"/></svg>');d.style.textAlign='center'}const i=d.querySelector('input');if(i){i.type=o.type||'text';i.value=o.value??''}
 d.onclose=()=>{const y=d.returnValue==='ok';d.remove();ok(i?(y?i.value:null):y)};document.body.append(d);d.showModal();i&&i.focus()}));queue=r;return r}
-const toast=t=>{ask(t,{info:1})};
+let toast=t=>{ask(t,{info:1})};
 const solde=()=>one("select sum(case type when 'entree' then montant else -montant end) from caisse")||0;
 /* persistance */
 const idb=(mode,fn)=>new Promise((ok,ko)=>{const o=indexedDB.open('boutique',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');o.onerror=()=>ko(o.error);o.onsuccess=()=>{const t=o.result.transaction('k',mode),r=fn(t.objectStore('k'));t.oncomplete=()=>ok(r.result);t.onerror=()=>ko(t.error)}});
@@ -458,7 +458,7 @@ function put(k,v){const id=parseInt(k),p=prods().find(x=>x.id==id),n=(cart[k]||0
 function pay(){const L=lines().sort((a,b)=>a.d-b.d);if(!L.length)return toast('Le panier est vide');const total=L.reduce((s,l)=>s+l.u*l.n,0),d=iso(),items=cart;let id;cart={};
  if(!tx(()=>{run('insert into ventes(date_heure,total) values(?,?)',[d,total]);id=lastId();for(const l of L){const{p,n}=l;if(l.d){const x=q('select quantite,ouvert from produits where id=?',[p.id])[0],open=Math.max(0,Math.ceil((n-x.ouvert)/p.par_paquet));run('update produits set quantite=quantite-?,ouvert=? where id=?',[open,x.ouvert+open*p.par_paquet-n,p.id])}else run('update produits set quantite=quantite-? where id=?',[n,p.id]);
  run('insert into ventes_lignes(vente_id,produit_id,qte,prix_unit,prix_achat_unit,promo,detail) values(?,?,?,?,?,?,?)',[id,p.id,n,l.u,l.d?p.prix_achat_unit/p.par_paquet:p.prix_achat_unit,p.promo_pct?1:0,l.d||p.lot>1?1:0])}run("insert into caisse(date_heure,type,montant,motif,vente_id) values(?,'entree',?,?,?)",[d,total,'Vente n° '+id,id])})){cart=items;return}
- $('#tk').innerHTML=`<h3>${h(get('nom'))}</h3><p>Ticket n° ${id}<br>${d}</p>${L.map(l=>`<div>${l.n} × ${h(l.nom)} : ${money(l.u*l.n)}</div>`).join('')}<h3>Total : ${money(total)}</h3>`;render();toast('Vente enregistrée.')}
+ $('#tk').innerHTML=`<h3>${h(get('nom'))}</h3><p>Ticket n° ${id}<br>${d}</p>${L.map(l=>`<div>${l.n} × ${h(l.nom)} : ${money(l.u*l.n)}</div>`).join('')}<h3>Total : ${money(total)}</h3>`;render()}
 async function cancel(id){if(!await ask('Annuler cette vente ?'))return;if(one('select total from ventes where id=?',[id])>solde())return toast('Annulation impossible : la caisse passerait en négatif');tx(()=>{for(const l of q('select * from ventes_lignes where vente_id=?',[id])){const n=one('select par_paquet from produits where id=?',[l.produit_id]);if(l.detail&&n>1){run('update produits set ouvert=ouvert+? where id=?',[l.qte,l.produit_id]);run('update produits set quantite=quantite+ouvert/par_paquet,ouvert=ouvert%par_paquet where id=?',[l.produit_id])}else run('update produits set quantite=quantite+?*case when ? or lot<2 then 1 else lot end where id=?',[l.qte,l.detail,l.produit_id])}for(const t of ['ventes_lignes','caisse'])run(`delete from ${t} where vente_id=?`,[id]);run('delete from ventes where id=?',[id])})}
 function move(){const m=+$('#mm').value,t=$('#mt').value,mo=$('#mo').value+($('#mn').value?' : '+$('#mn').value:'');if(!(m>0))return toast('Saisissez un montant');if(t=='sortie'&&m>solde())return toast('Retrait impossible : solde insuffisant en caisse ('+Math.round(solde())+' '+get('devise')+')');tx(()=>run('insert into caisse(date_heure,type,montant,motif) values(?,?,?,?)',[iso(),t,m,mo]))}
 const lotOf=id=>one('select nb_elements from lots where produit_id=? order by id desc limit 1',[id])||0;
@@ -490,7 +490,7 @@ function sell(id){go('Vente');put(String(id),1)}
 function pick(id,on){F.sel[on?'add':'delete'](id);render()}
 function pickAll(ids,on){ids.split(',').forEach(i=>F.sel[on?'add':'delete'](+i));render()}
 async function delSel(){if(!await ask('Supprimer '+F.sel.size+' produit(s) ?'))return;const ids=[...F.sel];F.sel.clear();cart={};tx(()=>ids.forEach(i=>run('update produits set actif=0 where id=?',[i])))}
-function go(t){tab=t;render();if(t=='Vente')$('.search').focus()}
+function go(t){tab=t;render();if(t=='Vente'&&matchMedia('(min-width:801px)').matches)$('.search').focus()}
 addEventListener('keydown',e=>{if(e.key=='F2'&&db){e.preventDefault();go('Vente')}});
 function render(){const t=boss?Object.keys(views):['Vente','Caisse'];$('#nav').innerHTML=t.map(x=>`<button class="${x==tab?'on':''}" onclick="tab='${x}';render()">${svg(NIC[x])}<span>${x}</span></button>`).join('')+(get('pin')?`<button onclick="switchRole()">${svg('swap')}<span>${boss?'Mode caissier':'Mode gérant'}</span></button>`:'');$('#title').textContent=tab;$('#date').textContent=new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});$('#main').innerHTML=views[tab]();status()}
 document.addEventListener('DOMContentLoaded',()=>{initSqlJs({wasmBinary:dec64(WASM)}).then(s=>{SQL=s;return boot()}).catch(e=>ov('Démarrage impossible : '+h(e.message),''))});
@@ -566,9 +566,11 @@ function sheet(id){const x=speed().find(x=>x.p.id==id),p=x.p,l=left(p),d=documen
 /* encaissement */
 const total=()=>lines().reduce((s,l)=>s+l.u*l.n,0);
 const _cart=cartHtml;cartHtml=()=>_cart().replace('<button class="g"',`<label>Montant donné par le client<input id="cash" type="number" min="0" value="${h(F.cash)}" oninput="F.cash=this.value" style="width:100%"></label><div class="row" style="margin:8px 0">${[500,1000,2000,5000,10000].map(v=>btn(v.toLocaleString('fr-FR'),`F.cash=${v};$('#cash').value=${v}`)).join('')}${btn('Montant exact',"F.cash=total();$('#cash').value=F.cash")}</div><button class="g"`);
-const _pay=pay;pay=function(){if(!lines().length)return toast('Le panier est vide');const t=total(),r=+F.cash||0,d=document.createElement('dialog');
- d.innerHTML=`<h2>Encaissement</h2><p>Total à payer : <b>${money(t)}</b><br>Montant reçu : <b>${money(r)}</b></p>${r<t?`<p class="out">Il manque ${money(t-r)}</p>`:`<p>Monnaie à rendre</p><p class="big">${money(r-t)}</p>`}<div class="row"><button class="p" data-ok ${r<t?'disabled':''}>Valider la vente</button><button>Annuler</button></div>`;
- d.onclick=e=>{if(e.target.tagName!='BUTTON')return;d.close();if('ok' in e.target.dataset){F.cash='';const n=one('select count(*) from ventes');_pay();if(one('select count(*) from ventes')>n){run('update ventes set client=?,paiement=?,vendeur=? where id=(select max(id) from ventes)',[(F.client||'').trim(),F.paie||'Cash',boss?'Gérant':'Caissier']);F.client=F.paie='';save();render()}if(one('select count(*) from ventes')>n)$('#tk').insertAdjacentHTML('afterbegin',`<img src="${logo()}" style="height:48px">`)}};d.onclose=()=>d.remove();document.body.append(d);d.showModal()};
+const _pay=pay;pay=function(){if(!lines().length)return;const t=total(),r=+F.cash||0;
+ if(r&&r<t){F.rendu=null;return note('Il manque '+money(t-r))}
+ const count=()=>one('select count(*) from ventes'),n=count();_pay();if(count()<=n)return;
+ run('update ventes set client=?,paiement=?,vendeur=? where id=(select max(id) from ventes)',[(F.client||'').trim(),F.paie||'Cash',boss?'Gérant':'Caissier']);
+ F.rendu=r?{m:r-t,r,t}:null;F.cash=F.client=F.paie='';save();note('');L$('.heard').textContent='';render();$('#tk').insertAdjacentHTML('afterbegin',`<img src="${logo()}" style="height:48px">`);beep()};
 /* paramètres */
 function setLogo(el){const f=el.files[0];if(!f)return;const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=c.height=128;const k=128/Math.max(i.width||128,i.height||128),w=(i.width||128)*k,ht=(i.height||128)*k;c.getContext('2d').drawImage(i,(128-w)/2,(128-ht)/2,w,ht);set('logo',c.toDataURL());save();render()};i.src=URL.createObjectURL(f)}
 const _par=views['Paramètres'];views['Paramètres']=()=>_par()+card('Logo, notifications et vitesse de vente',`<p><img src="${logo()}" style="height:56px"> <input type="file" accept="image/png,image/jpeg,image/svg+xml" onchange="setLogo(this)"></p><div class="row">${[['nA','Stock bas'],['nB','Péremption proche'],['nC','Périmés'],['nD','Vente lente']].map(([k,t])=>`<label><input type="checkbox" ${get(k)!=='0'?'checked':''} onchange="set('${k}',this.checked?'1':'0');save();render()"> ${t}</label>`).join('')}</div><div class="row">${[['vr','Rapide : épuisé en moins de (j)',15],['vl','Lente : épuisement au-delà de (j)',45],['vn','Lente : sans vente depuis (j)',30]].map(([k,t,d])=>`<label>${t}<br><input type="number" min="1" value="${num(k,d)}" onchange="set('${k}',this.value);save();render()"></label>`).join('')}</div>`);
@@ -723,6 +725,71 @@ r.onend=()=>setTimeout(listen,250);
 try{r.start()}catch{setTimeout(listen,600)}}
 d.onclose=()=>{on=false;try{r?.abort()}catch{}d.remove()};
 (async()=>{try{if(R.available){const o={langs:['fr-FR'],processLocally:true},s=await R.available(o);if(s==='available')local=true;else if(s!=='unavailable'){$d('#vst').textContent='Installation de la voix hors ligne…';local=await R.install(o)}}}catch{}listen()})()}
-{const v=views['Vente'];views['Vente']=()=>v().replace('<div class="row">','<div class="row voixrow">').replace('</div>',`<button class="p" style="margin-left:auto" aria-label="Vente à la voix" title="Vente à la voix" onclick="voix()">${ic('mic')} Voix</button></div>`)}
+</script>
+<script>
+/* Vente en direct : panier ouvert, caméra, micro et douchette actifs en même temps */
+const dock=document.createElement('div');dock.id='live';
+dock.innerHTML='<div class="cam"><video muted playsinline></video><i></i></div><p class="msg" aria-live="polite"></p><p class="heard mut"></p><div class="pick"></div>';
+const vid=dock.querySelector('video'),L$=s=>dock.querySelector(s);
+const css=document.createElement('style');css.textContent='#live{margin-bottom:10px}#live .cam{position:relative;height:120px;border-radius:12px;overflow:hidden;background:#000}#live video{width:100%;height:100%;object-fit:cover}#live .cam i{position:absolute;left:10%;right:10%;top:50%;height:2px;background:#e11d48}#live p{margin:4px 0;min-height:1.2em}#live .msg{font-weight:700}#live .pick button{display:block;width:100%;margin-bottom:6px}.rendu{border:2px solid var(--green);border-radius:12px;padding:10px;text-align:center;margin-bottom:10px}.rendu b{display:block;font-size:2.2rem}@media(max-width:800px){body.cartopen #cart{bottom:calc(68px + env(safe-area-inset-bottom,0px))}#cart button.g{position:sticky;bottom:0;z-index:2;min-height:52px}}';document.head.append(css);
+function note(t){L$('.msg').textContent=t}
+toast=t=>{if(tab=='Vente'&&db&&dock.isConnected)note(t);else ask(t,{info:1})};
+const active=()=>db&&tab=='Vente'&&!document.hidden&&$('#ov').style.display=='none'&&!document.querySelector('dialog[open]');
+function attach(){const c=$('#cart');if(!c||tab!='Vente')return;const h2=c.querySelector('h2');if(h2&&dock.parentNode!==c){h2.before(dock);if(vid.srcObject)vid.play().catch(()=>{})}
+ c.querySelector('.rendu')?.remove();if(F.rendu)dock.insertAdjacentHTML('beforebegin',`<div class="rendu">Monnaie à rendre<b>${money(F.rendu.m)}</b><small class="mut">Reçu ${money(F.rendu.r)}, total ${money(F.rendu.t)}</small></div>`)}
+const _cart4=cartHtml;cartHtml=()=>{setTimeout(attach);return _cart4()};
+const _put=put;put=function(k,v){if(v>0){F.rendu=null;note('')}_put(k,v)};
+const openCart=()=>document.body.classList.add('cartopen');
+let prevTab='';const _render4=render;render=function(){const was=document.body.classList.contains('cartopen');_render4();
+ if(tab=='Vente'){if(prevTab!='Vente'||was)openCart()}else F.rendu=null;prevTab=tab;attach();setTimeout(sync)};
+/* ajout commun au scan, à la voix et à la douchette, sans fenêtre */
+const done=[];
+function addItem(p,qte=1,detail=false){const k=String(p.id)+(detail&&isDet(p)?'d':''),before=cart[k]||0;put(k,qte);if((cart[k]||0)>before){done.push([k,qte]);openCart();beep();note('✓ '+qte+' × '+p.nom)}}
+function addScanned(c){const p=byCode(c);if(p)addItem(p);else note('Code inconnu : '+c)}
+/* caméra */
+let stream=null,camBusy=false,seen='',seenAt=0,detector=null,frame=0;
+const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+async function decode(){if(detector){const r=await detector.detect(vid);return r[0]?.rawValue}
+ if(!zxPret){ZXingWASM.prepareZXingModule({overrides:{wasmBinary:dec64(ZX).buffer}});zxPret=1}
+ const hard=++frame%4==0,W=vid.videoWidth,H=vid.videoHeight,sh=hard?H:Math.round(H*.5),k=Math.min(1,960/W);cv.width=W*k;cv.height=sh*k;cx.drawImage(vid,0,(H-sh)/2,W,sh,0,0,cv.width,cv.height);
+ const r=await ZXingWASM.readBarcodes(cx.getImageData(0,0,cv.width,cv.height),{tryHarder:hard,tryRotate:hard,tryInvert:hard,maxNumberOfSymbols:1});return r.find(x=>x.isValid&&x.text)?.text}
+async function loop(s){if(stream!==s)return;try{if(vid.videoWidth){const c=await decode();if(c&&stream===s){const now=Date.now(),fresh=c!==seen||now-seenAt>900;seen=c;seenAt=now;if(fresh)addScanned(c)}}}catch(e){console.warn(e)}setTimeout(()=>loop(s),15)}
+async function camOn(){if(stream||camBusy)return;camBusy=true;try{
+ if('BarcodeDetector'in window&&!detector)try{const f=await BarcodeDetector.getSupportedFormats();if(f.includes('ean_13'))detector=new BarcodeDetector({formats:f})}catch{}
+ const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}});
+ if(!active()){s.getTracks().forEach(t=>t.stop())}else{stream=s;vid.srcObject=s;await vid.play();s.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});L$('.cam').hidden=false;loop(s)}}
+ catch{L$('.cam').hidden=true;note('Caméra indisponible : autorisez-la, ou utilisez la douchette.')}camBusy=false}
+function camOff(){stream?.getTracks().forEach(t=>t.stop());stream=null;vid.srcObject=null}
+/* voix : plusieurs produits à la suite, sans dire « et » */
+function segment(words,P){const n=words.length,best=Array(n+1).fill(null);best[n]={v:0,list:[]};
+ for(let i=n-1;i>=0;i--){best[i]=best[i+1];for(let j=i+1;j<=Math.min(n,i+7);j++){const r=vmatch([words.slice(i,j).join(' ')],P);if(!vsure(r))continue;const v=(r[0].score-.6)*(j-i)+best[j].v;if(v>best[i].v)best[i]={v,list:[{...r[0],end:j},...best[j].list]}}}
+ return best[0].list}
+let rec=null,micWanted=false,local=false,micBlocked=false,used={},timers={};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function ask3(said,list){const box=L$('.pick');box.innerHTML='';list.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.qte+' × '+x.p.nom+' ?';b.onclick=()=>{box.innerHTML='';addItem(x.p,x.qte,x.detail)};box.append(b)})}
+function hear(i,alts,final){clearTimeout(timers[i]);const raw=alts[0],words=vnorm(raw).split(' ').filter(Boolean),from=used[i]||0,rest=words.slice(from);L$('.heard').textContent=raw;if(!rest.length)return;
+ if(final&&/^(annule|annuler|retire|retirer|enleve|enlever)$/.test(rest.join(' '))){const l=done.pop();if(l){put(l[0],-l[1]);note('Dernier ajout retiré')}return}
+ const P=prods(),segs=segment(rest,P);let upto=0;
+ for(const x of segs){if(!final&&x.end>rest.length-2)break;addItem(x.p,x.qte,x.detail);upto=x.end}
+ used[i]=from+upto;
+ if(!final){timers[i]=setTimeout(()=>hear(i,alts,true),700);return}
+ used[i]=words.length;
+ if(!segs.length){const r=vmatch(from?[rest.join(' ')]:alts,P);if(vsure(r))addItem(r[0].p,r[0].qte,r[0].detail);else{const near=r.filter(x=>x.score>=.45).slice(0,3);near.length?ask3(raw,near):note('Produit introuvable : '+raw)}}}
+function listen(){if(!SR||rec||!micWanted||micBlocked)return;const r=rec=new SR;r.lang='fr-FR';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;if(local)r.processLocally=true;used={};
+ try{const G=window.SpeechRecognitionPhrase;if(G&&local&&'phrases'in r)r.phrases=prods().slice(0,200).map(p=>new G(p.nom,5))}catch{}
+ r.onresult=e=>{if(rec!==r||!active())return;for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];hear(i,Array.from(x,a=>a.transcript.trim()),x.isFinal)}};
+ r.onerror=e=>{if(e.error=='phrases-not-supported')local=false;else if(['not-allowed','service-not-allowed','audio-capture','language-not-supported','network'].includes(e.error)){micBlocked=true;note(e.error=='network'?'Voix indisponible sans internet. Touchez l’écran pour réessayer.':'Micro indisponible : autorisez-le, puis touchez l’écran.')}};
+ r.onend=()=>{if(rec===r){Object.values(timers).forEach(clearTimeout);rec=null;setTimeout(listen,60)}};
+ try{r.start()}catch{rec=null;setTimeout(listen,400)}}
+function micOff(){micWanted=false;Object.values(timers).forEach(clearTimeout);const r=rec;rec=null;try{r?.abort()}catch{}}
+let prepared=false;async function prepare(){if(prepared)return;prepared=true;if(SR?.available)try{const o={langs:['fr-FR'],processLocally:true},s=await SR.available(o);local=s=='available'||(s!='unavailable'&&await SR.install(o))}catch{}}
+function sync(){if(active()){camOn();micWanted=true;prepare().then(listen)}else{camOff();micOff()}}
+setInterval(sync,700);document.addEventListener('visibilitychange',sync);
+addEventListener('pointerdown',()=>{if(micBlocked){micBlocked=false;setTimeout(sync)}audio()},true);
+/* douchette USB ou Bluetooth : frappe très rapide terminée par Entrée */
+let buf='',last=0,field=null,old='';
+addEventListener('keydown',e=>{if(!active()||e.ctrlKey||e.metaKey||e.altKey)return;const now=performance.now();if(now-last>60)buf='';last=now;
+ if(e.key=='Enter'){const p=buf.length>=4,c=buf;buf='';if(p){e.preventDefault();e.stopImmediatePropagation();if(field){field.value=old;field.dispatchEvent(new Event('input'))}addScanned(c)}else if(e.target.id=='cash'){e.preventDefault();pay()}return}
+ if(e.key.length==1){if(!buf){field=e.target.tagName=='INPUT'?e.target:null;old=field?.value}buf+=e.key}},true);
 </script>
 </body></html>
